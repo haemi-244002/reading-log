@@ -445,6 +445,10 @@
         return false;
       }
     }
+    if (!store.books.some((b) => b.id === id)) {
+      toast('이 기록을 찾을 수 없어요. 다른 탭에서 지웠을 수 있어요.');
+      return false;
+    }
     store.books = store.books.map((b) => (b.id === id ? { ...b, ...patch } : b));
     persistLocal();
     render();

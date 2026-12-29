@@ -725,6 +725,8 @@ dialog.modal[open] { display: flex; flex-direction: column; }
 
 @media (pointer: coarse) {
   input[type="text"], input[type="number"], input[type="date"], input[type="search"], select, textarea { font-size: 16px; }
+  .topbar { height: 48px; }
+  .btn-add { height: 36px; padding: 0 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
