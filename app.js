@@ -39,7 +39,8 @@
   const VIEWS = ['shelf', 'log', 'stats'];
   const LS_BOOKS = 'reading-log.books.v1';
   const LS_SETTINGS = 'reading-log.settings.v1';
-  const THIS_YEAR = new Date().getFullYear();
+  const LS_DRAFT = 'reading-log.draft.v1';
+  let THIS_YEAR = new Date().getFullYear();
   // Opened on its own, outside Claude: everything is kept in this browser, and the page
   // may hand the browser a file itself.
   const STANDALONE = !(window.claude && typeof window.claude.use === 'function');
@@ -551,6 +552,7 @@
   }
 
   let raf = 0;
+  let paintedDay = '';
   function render(sync) {
     if (sync) {
       if (raf) cancelAnimationFrame(raf);
@@ -562,6 +564,13 @@
   }
 
   function paint() {
+    // The year can turn while the page stays open: the new year then gets its own shelf.
+    paintedDay = todayStr();
+    const year = new Date().getFullYear();
+    if (year !== THIS_YEAR) {
+      if (ui.year === THIS_YEAR) ui.year = year;
+      THIS_YEAR = year;
+    }
     const cur = current();
     paintMasthead(cur);
     paintNotices(cur);
@@ -580,6 +589,8 @@
     const head = $('#tally-head');
     const sub = $('#tally-sub');
     const goalBox = $('#goal-line');
+    // The line under the heading only introduces the page, while it shows examples.
+    sub.hidden = !example;
     if (waiting) {
       head.textContent = '기록을 불러오는 중이에요';
       sub.textContent = '';
@@ -597,16 +608,7 @@
     if (done.length) head.replaceChildren('올해 ', h('span', { class: 'num', text: String(done.length) }), '권을 읽었어요');
     else head.textContent = '올해는 아직 다 읽은 책이 없어요';
 
-    const parts = [];
-    const pages = done.reduce((s, b) => s + (b.pages || 0), 0);
-    if (pages) parts.push(`${nf.format(pages)}쪽`);
-    const rated = done.filter((b) => b.rating > 0);
-    if (rated.length) parts.push(`평균 별점 ${(rated.reduce((s, b) => s + b.rating, 0) / rated.length).toFixed(1)}`);
-    const reading = books.filter((b) => b.status === 'reading').length;
-    if (reading) parts.push(`읽는 중 ${reading}권`);
-    const want = books.filter((b) => b.status === 'want').length;
-    if (want) parts.push(`읽고 싶은 책 ${want}권`);
-    sub.textContent = parts.join(' · ');
+    sub.textContent = '';
 
     const goal = store.goals[y];
     const meter = $('#mast-meter');
@@ -688,7 +690,7 @@
         ? '기록은 내 계정에 저장되고, 이 페이지를 함께 보는 다른 사람에게는 보이지 않습니다.'
         : store.mode === 'local'
           ? STANDALONE
-            ? '기록은 이 브라우저에만 저장됩니다. 다른 기기나 브라우저에서는 보이지 않고, 브라우저의 사이트 데이터를 지우면 함께 사라져요. 가끔 백업 파일을 저장해 두세요.'
+            ? '책을 기록하면 바로 이 브라우저에 저장되고, 사이트를 닫았다 다시 열어도 그대로 있어요. 다른 기기나 브라우저에서는 보이지 않고, 브라우저의 사이트 데이터를 지우면 함께 사라지니 가끔 백업 파일로 사본을 받아 두세요.'
             : '기록은 이 브라우저에만 저장됩니다. 다른 기기나 브라우저에서는 보이지 않아요.'
           : '';
     $('#backup-tools').hidden = !(STANDALONE && store.mode === 'local');
@@ -1652,8 +1654,45 @@
   }
 
   function closeForm() {
+    dropDraft();
     const dlg = F('form-dialog');
     if (dlg.open) dlg.close();
+  }
+
+  // A record being written is kept in this browser as it is typed (standalone), so that
+  // closing the page mid-sentence loses nothing: the form opens again on the next visit.
+  let draftTimer = 0;
+  function keepDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = 0;
+    if (!STANDALONE || !F('form-dialog').open) return;
+    const v = readForm();
+    // A new record is worth keeping once something is written in it; an edit, once it differs.
+    const written = !!form.id || [v.title, v.author, v.publisher, v.oneLine, v.review, ...v.quotes.map((q) => q.text)].some((t) => t.trim());
+    if (written && JSON.stringify(v) !== form.initial) lsSet(LS_DRAFT, { id: form.id, values: v, at: Date.now() });
+    else dropDraft();
+  }
+  function draftSoon() {
+    if (STANDALONE && !draftTimer) draftTimer = setTimeout(keepDraft, 400);
+  }
+  function dropDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = 0;
+    if (!STANDALONE) return;
+    try {
+      localStorage.removeItem(LS_DRAFT);
+    } catch (e) { /* nothing was kept */ }
+  }
+  // A kept draft comes back from storage, so it is checked like anything else read from there.
+  function cleanDraft(d) {
+    if (!d || typeof d !== 'object' || !d.values || typeof d.values !== 'object') return null;
+    const blank = blankForm();
+    const values = {};
+    for (const k of Object.keys(blank)) values[k] = typeof d.values[k] === 'string' ? d.values[k] : blank[k];
+    values.quotes = (Array.isArray(d.values.quotes) ? d.values.quotes : [])
+      .filter((q) => q && typeof q === 'object')
+      .map((q) => ({ text: typeof q.text === 'string' ? q.text : '', page: typeof q.page === 'string' ? q.page : '' }));
+    return { id: typeof d.id === 'string' && d.id ? d.id : null, values };
   }
 
   // Closing with unsaved writing asks first.
@@ -1773,7 +1812,7 @@
     render();
   }
 
-  // After a republish reload, reopen what was open.
+  // After a reload, reopen what was open; on a new visit, the record left unfinished.
   function maybeRestore({ waiting }) {
     if (!restore || waiting) return;
     const r = restore;
@@ -1782,6 +1821,7 @@
     if (r.form && r.form.values && typeof r.form.values === 'object') {
       const id = typeof r.form.id === 'string' ? r.form.id : null;
       openForm(id && getBook(id) ? id : null, null, r.form.values);
+      if (r.draft) toast('쓰다 만 기록을 다시 열었어요.');
     }
   }
 
@@ -1915,6 +1955,17 @@
       requestCloseForm();
     });
     dlg.addEventListener('close', seatToasts);
+    for (const type of ['input', 'change', 'click', 'pointerup', 'keyup']) F('book-form').addEventListener(type, draftSoon);
+    window.addEventListener('pagehide', keepDraft);
+    document.addEventListener('visibilitychange', () => {
+      // Leaving: keep what is being written. Coming back on a later day: redraw, since the
+      // year's shelf and the day counts depend on today's date.
+      if (document.visibilityState === 'hidden') keepDraft();
+      else if (todayStr() !== paintedDay) render();
+    });
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted && todayStr() !== paintedDay) render();
+    });
     for (const id of ['f-status-done', 'f-status-reading', 'f-status-want']) {
       F(id).addEventListener('change', () => {
         const s = formStatus();
@@ -1969,7 +2020,9 @@
     if (['recent', 'oldest', 'title', 'rating'].includes(saved.sort)) ui.sort = saved.sort;
     if (Number.isInteger(saved.year)) ui.year = saved.year;
     ui.table = saved.table === true;
-    if (saved.recordId || saved.form) restore = { recordId: saved.recordId || null, form: saved.form || null };
+    const draft = STANDALONE && !saved.form ? cleanDraft(lsGet(LS_DRAFT, null)) : null;
+    if (draft) restore = { recordId: null, form: draft, draft: true };
+    else if (saved.recordId || saved.form) restore = { recordId: saved.recordId || null, form: saved.form || null };
     const fromHash = location.hash.slice(1);
     setView(VIEWS.includes(fromHash) ? fromHash : saved.view);
     connect();
