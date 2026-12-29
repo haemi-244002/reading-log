@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>독서기록장</title>
+<meta name="description" content="읽은 책을 책등으로 꽂아 두는 독서기록장. 책마다 별점과 한 줄 평, 감상, 인상 깊은 구절을 적고 월별·분류별 통계를 봅니다. 기록은 쓰는 브라우저 안에만 저장됩니다.">
+<meta name="theme-color" content="#eef1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111715" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='7' width='6' height='20' rx='1' fill='%2327483f'/%3E%3Crect x='13' y='3' width='6' height='24' rx='1' fill='%23c7361e'/%3E%3Crect x='21' y='9' width='6' height='18' rx='1' fill='%231f3352'/%3E%3Crect x='3' y='27' width='26' height='2' fill='%2356635c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@400;600;800&amp;family=IBM+Plex+Sans+KR:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <a class="wordmark" href="#shelf" data-view="shelf">독서기록장</a>
+  <button type="button" class="btn-add" id="add-top"><span aria-hidden="true">＋</span> 책 기록</button>
+</header>
+
+<main class="page">
+  <header class="masthead">
+    <h1 id="tally-head">독서기록장</h1>
+    <p id="tally-sub"></p>
+    <div class="goal" id="goal-line" hidden>
+      <div class="meter" id="mast-meter" role="progressbar" aria-label="올해 목표 진행률" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      <span id="mast-goal-text"></span>
+      <a href="#stats" id="mast-goal-link">올해 목표 정하기</a>
+    </div>
+  </header>
+
+  <div class="notices" id="notices"></div>
+
+  <div class="toolbar">
+    <nav class="tabs" aria-label="보기">
+      <a href="#shelf" data-view="shelf">서가</a>
+      <a href="#log" data-view="log">기록장</a>
+      <a href="#stats" data-view="stats">통계</a>
+    </nav>
+    <div class="filters" id="filters">
+      <div class="seg" id="status-seg" role="group" aria-label="상태로 걸러 보기">
+        <button type="button" data-status="all" aria-pressed="true">전체 <span>0</span></button>
+        <button type="button" data-status="done" aria-pressed="false">다 읽음 <span>0</span></button>
+        <button type="button" data-status="reading" aria-pressed="false">읽는 중 <span>0</span></button>
+        <button type="button" data-status="want" aria-pressed="false">읽고 싶음 <span>0</span></button>
+      </div>
+      <div class="search">
+        <label class="sr-only" for="q">책 검색</label>
+        <input id="q" type="search" placeholder="제목·지은이·감상 검색" autocomplete="off">
+      </div>
+    </div>
+  </div>
+
+  <section id="view-shelf" class="view" aria-label="서가">
+    <section class="bay" id="now-wrap" hidden>
+      <div class="bay-head"><h2>읽는 중</h2><p id="now-sub"></p></div>
+      <div class="now" id="now"></div>
+    </section>
+    <div id="shelves"></div>
+  </section>
+
+  <section id="view-log" class="view" aria-label="기록장" hidden>
+    <div class="log-tools">
+      <label for="sort">정렬
+        <select id="sort">
+          <option value="recent">최근에 읽은 순</option>
+          <option value="oldest">먼저 읽은 순</option>
+          <option value="title">제목순</option>
+          <option value="rating">별점 높은 순</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-small" id="export-btn">표 복사</button>
+    </div>
+    <div class="table-wrap">
+      <table class="ledger">
+        <thead>
+          <tr>
+            <th class="c-no" scope="col">번호</th>
+            <th class="c-date" scope="col">읽은 날</th>
+            <th scope="col">책</th>
+            <th class="c-cls" scope="col">분류</th>
+            <th class="c-rate" scope="col">별점</th>
+            <th class="c-one" scope="col">한 줄 평</th>
+            <th class="c-check" scope="col">확인</th>
+          </tr>
+        </thead>
+        <tbody id="log-body"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="log-empty" hidden></p>
+  </section>
+
+  <section id="view-stats" class="view" aria-label="통계" hidden>
+    <div class="stats-bar">
+      <div class="year-step" role="group" aria-label="연도 고르기">
+        <button type="button" id="year-prev" aria-label="이전 해">‹</button>
+        <strong id="year-label"></strong>
+        <button type="button" id="year-next" aria-label="다음 해">›</button>
+      </div>
+      <button type="button" class="btn btn-small" id="table-toggle" aria-pressed="false">표로 보기</button>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <section class="card">
+      <h2 id="goal-title">올해 목표</h2>
+      <form class="goal-form" id="goal-form" novalidate>
+        <label for="goal-input">한 해 동안</label>
+        <input id="goal-input" type="number" min="1" max="999" inputmode="numeric" autocomplete="off">
+        <span>권 읽기</span>
+        <button type="submit" class="btn btn-small" id="goal-save">목표 저장</button>
+      </form>
+      <div class="meter" id="goal-meter" role="progressbar" aria-label="목표 진행률" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+      <p class="goal-text" id="goal-text"></p>
+    </section>
+
+    <section class="card">
+      <h2>월별 완독 권수</h2>
+      <div id="chart-months"></div>
+    </section>
+
+    <div class="two">
+      <section class="card">
+        <h2>분류별 완독 권수</h2>
+        <div id="chart-class"></div>
+      </section>
+      <section class="card">
+        <h2>별점 분포</h2>
+        <div id="chart-rating"></div>
+      </section>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p id="store-note"></p>
+    <div class="foot-tools" id="backup-tools" hidden>
+      <button type="button" class="btn btn-small" id="backup-save">백업 파일 저장</button>
+      <button type="button" class="btn btn-small" id="backup-load">백업 파일 불러오기</button>
+      <input type="file" id="backup-file" accept="application/json,.json" hidden>
+    </div>
+  </footer>
+</main>
+
+<dialog id="record" class="sheet" aria-labelledby="record-title">
+  <div class="rec" id="record-body"></div>
+</dialog>
+
+<dialog id="form-dialog" class="modal" aria-labelledby="form-title">
+  <form id="book-form" novalidate>
+    <header class="modal-head">
+      <h2 id="form-title">책 기록하기</h2>
+      <button type="button" class="icon-btn" id="form-close" aria-label="닫기"><span class="icon-x" aria-hidden="true"></span></button>
+    </header>
+
+    <div class="modal-body">
+      <div class="field">
+        <label for="f-title">책 제목</label>
+        <input id="f-title" type="text" maxlength="200" autocomplete="off" required>
+        <p class="err" id="f-title-err" hidden>책 제목을 적어 주세요.</p>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label for="f-author">지은이</label>
+          <input id="f-author" type="text" maxlength="120" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="f-publisher">출판사</label>
+          <input id="f-publisher" type="text" maxlength="120" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label for="f-class">분류</label>
+          <select id="f-class"></select>
+        </div>
+        <div class="field">
+          <label for="f-pages">전체 쪽수</label>
+          <input id="f-pages" type="number" min="1" max="99999" inputmode="numeric" autocomplete="off">
+          <p class="err" id="f-pages-err" hidden>쪽수는 1 이상의 숫자로 적어 주세요.</p>
+        </div>
+      </div>
+
+      <fieldset class="field">
+        <legend>상태</legend>
+        <div class="seg-radio">
+          <label><input type="radio" name="status" id="f-status-done" value="done" checked> 다 읽음</label>
+          <label><input type="radio" name="status" id="f-status-reading" value="reading"> 읽는 중</label>
+          <label><input type="radio" name="status" id="f-status-want" value="want"> 읽고 싶은 책</label>
+        </div>
+      </fieldset>
+
+      <div class="row2" id="g-dates">
+        <div class="field" id="g-start">
+          <label for="f-start">읽기 시작한 날</label>
+          <input id="f-start" type="date">
+        </div>
+        <div class="field" id="g-end">
+          <label for="f-end">다 읽은 날</label>
+          <input id="f-end" type="date">
+          <p class="err" id="f-date-err" hidden>다 읽은 날이 시작한 날보다 빠릅니다.</p>
+        </div>
+        <div class="field" id="g-page">
+          <label for="f-page">지금까지 읽은 쪽</label>
+          <input id="f-page" type="number" min="0" max="99999" inputmode="numeric" autocomplete="off">
+          <p class="err" id="f-page-err" hidden>읽은 쪽은 0 이상의 숫자로 적어 주세요.</p>
+        </div>
+      </div>
+
+      <div class="field" id="g-rating">
+        <label for="f-rating">별점</label>
+        <div class="rating-input">
+          <input id="f-rating" type="range" min="0" max="5" step="0.5" value="0">
+          <span class="star-hit" id="f-stars-hit"><span class="stars input" id="f-stars" aria-hidden="true"></span></span>
+          <output id="f-rating-out" for="f-rating">없음</output>
+          <button type="button" class="btn btn-small btn-quiet" id="f-rating-clear" hidden>별점 지우기</button>
+        </div>
+      </div>
+
+      <div class="field" id="g-oneline">
+        <label for="f-oneline">한 줄 평</label>
+        <input id="f-oneline" type="text" maxlength="100" autocomplete="off">
+      </div>
+
+      <div class="field" id="g-review">
+        <label for="f-review">감상</label>
+        <textarea id="f-review" rows="6"></textarea>
+      </div>
+
+      <fieldset class="field" id="g-quotes">
+        <legend>인상 깊은 구절</legend>
+        <div id="quote-rows"></div>
+        <div><button type="button" class="btn btn-small" id="quote-add">＋ 구절 추가</button></div>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>책등 색</legend>
+        <div class="swatches" id="swatches"></div>
+      </fieldset>
+    </div>
+
+    <footer class="modal-foot">
+      <div class="discard" id="discard-bar" hidden>
+        <p>적던 내용을 버릴까요?</p>
+        <button type="button" class="btn btn-small" id="discard-keep">계속 쓰기</button>
+        <button type="button" class="btn btn-small btn-danger" id="discard-yes">버리기</button>
+      </div>
+      <div class="modal-actions" id="form-actions">
+        <button type="button" class="btn" id="form-cancel">취소</button>
+        <button type="submit" class="btn btn-primary" id="form-save">저장</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
